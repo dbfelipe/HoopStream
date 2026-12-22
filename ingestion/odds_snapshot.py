@@ -7,6 +7,9 @@ Credit cost (The Odds API v4): listing events is free; each per-event odds call 
 (markets returned x regions). The script reads the quota headers after every call and
 stops before a call would push remaining credits below --reserve.
 
+Games already saved today or yesterday are skipped, and at most --max-games games are saved
+per pull_date (UTC), earliest tip-off first. Reruns on the same day count toward the same cap.
+
 Usage:
     python -m ingestion.odds_snapshot
     python -m ingestion.odds_snapshot --markets player_points --hours-ahead 24
@@ -14,11 +17,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import requests
@@ -70,7 +74,27 @@ class OddsClient:
             self.used = int(float(resp.headers["x-requests-used"]))
 
 
-def snapshot(client: OddsClient, markets: list[str], regions: str, hours_ahead: int, reserve: int) -> int:
+def saved_event_ids(pull_date: date) -> set[str]:
+    """Games whose prop lines were saved on pull_date. Games saved without any lines don't count, so they are retried."""
+    folder = BRONZE_DIR / SOURCE / "player_props" / f"pull_date={pull_date:%Y-%m-%d}"
+    ids: set[str] = set()
+    for path in folder.glob("props_*.json"):
+        event_odds = json.loads(path.read_text(encoding="utf-8"))["payload"]["event_odds"]
+        ids.update(game["id"] for game in event_odds if game.get("bookmakers"))
+    return ids
+
+
+def choose_events(events: list[dict[str, Any]], saved_today: set[str], saved_yesterday: set[str],
+                  max_games: int) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    """Returns (games to fetch, ids already saved, ids over the daily cap)."""
+    already_saved = saved_today | saved_yesterday
+    new = sorted((ev for ev in events if ev["id"] not in already_saved), key=lambda ev: ev["commence_time"])
+    slots = max(0, max_games - len(saved_today))
+    return new[:slots], [ev["id"] for ev in events if ev["id"] in already_saved], [ev["id"] for ev in new[slots:]]
+
+
+def snapshot(client: OddsClient, markets: list[str], regions: str, hours_ahead: int, reserve: int,
+             max_games: int) -> int:
     pulled_at = utc_now()
     window_end = pulled_at + timedelta(hours=hours_ahead)
     events_params = {
@@ -82,6 +106,12 @@ def snapshot(client: OddsClient, markets: list[str], regions: str, hours_ahead: 
     audit(source=SOURCE, endpoint="events", status="ok", n_events=len(events), credits_remaining=client.remaining)
     log.info("%d events between now and %s; %s credits remaining", len(events), window_end, client.remaining)
 
+    today = pulled_at.date()
+    to_fetch, already_saved, over_cap = choose_events(
+        events, saved_event_ids(today), saved_event_ids(today - timedelta(days=1)), max_games)
+    log.info("fetching %d games; skipping %d already saved and %d over the %d-game daily cap",
+             len(to_fetch), len(already_saved), len(over_cap), max_games)
+
     odds_params = {"regions": regions, "markets": ",".join(markets), "oddsFormat": "american", "dateFormat": "iso"}
     max_cost = len(markets) * len(regions.split(","))
     event_odds: list[Any] = []
@@ -89,7 +119,7 @@ def snapshot(client: OddsClient, markets: list[str], regions: str, hours_ahead: 
     skipped: list[str] = []
     credits_spent = 0
 
-    for ev in events:
+    for ev in to_fetch:
         eid = ev["id"]
         if client.remaining is not None and client.remaining - max_cost < reserve:
             log.warning("budget guard: %s remaining, reserve %s; skipping %s", client.remaining, reserve, eid)
@@ -119,6 +149,8 @@ def snapshot(client: OddsClient, markets: list[str], regions: str, hours_ahead: 
         status=status,
         failed_events=failed,
         skipped_events=skipped,
+        already_saved_events=already_saved,
+        over_cap_events=over_cap,
         credits_spent=credits_spent,
         credits_remaining=client.remaining,
         credits_used=client.used,
@@ -139,13 +171,15 @@ def main() -> int:
     p.add_argument("--regions", default="us")
     p.add_argument("--hours-ahead", type=int, default=30, help="capture games starting within this window")
     p.add_argument("--reserve", type=int, default=25, help="never spend below this many remaining credits")
+    p.add_argument("--max-games", type=int, default=5, help="most games to save per pull_date (UTC)")
     args = p.parse_args()
 
     api_key = os.environ.get("ODDS_API_KEY")
     if not api_key:
         log.error("ODDS_API_KEY is not set (put it in .env; see .env.example)")
         return 1
-    return snapshot(OddsClient(api_key), args.markets, args.regions, args.hours_ahead, args.reserve)
+    return snapshot(OddsClient(api_key), args.markets, args.regions, args.hours_ahead, args.reserve,
+                    args.max_games)
 
 
 if __name__ == "__main__":

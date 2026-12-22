@@ -50,7 +50,7 @@ python -m ingestion.odds_snapshot
 
 Captures `player_points`, `player_rebounds` and `player_assists` for games starting in the next 30 hours and writes one file per pull to `data/bronze/odds_api/player_props/pull_date=YYYY-MM-DD/props_<pulled_at>.json`. Historical prop odds are mostly paid, so these saved snapshots become the project's line history.
 
-**Credit budget:** listing events is free; each game costs markets × regions credits (3 by default). A typical 7-game night costs about 21 credits, roughly 600+ a month during the season. The script reads the quota headers after every call and stops before remaining credits fall below `--reserve`. Every run records credits spent and remaining in the file's `_meta` and in the audit log.
+**Credit budget:** listing events is free; each game costs markets × regions credits (3 by default). The script saves at most 5 games per UTC day (`--max-games`), earliest tip-off first, and skips games already saved that day or the day before. That is at most 15 credits a day, about 450 a month, which fits the 500-credit free plan. The script reads the quota headers after every call and stops before remaining credits fall below `--reserve`. Every run records credits spent and remaining in the file's `_meta` and in the audit log.
 
 ### NBA stats backfill
 
