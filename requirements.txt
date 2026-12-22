@@ -1,0 +1,4 @@
+# Ingestion (runs locally: stats.nba.com blocks cloud IPs)
+nba_api==1.12.0
+requests==2.34.2
+python-dotenv==1.2.4
