@@ -1,0 +1,31 @@
+# Local lake (mirrors s3://<bucket>/); synced to S3, never committed
+data/
+*.json.tmp
+
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Spark / Delta local artifacts
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Airflow (local Docker)
+logs/
+airflow.db
+
+# Models
+*.pkl
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
