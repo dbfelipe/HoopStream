@@ -2,7 +2,8 @@
 
 Steps:
   1. Schedule: one LeagueGameFinder call for the season (reused on later runs unless
-     --refresh-schedule). Kept: regular season (002), playoffs (004), play-in (005).
+     --refresh-schedule). Kept: regular season (002), playoffs (004), play-in (005),
+     NBA Cup final (006, labeled cup_final; the league leaves it out of regular season stats).
   2. Per game, newest first: PlayByPlayV3 and BoxScoreTraditionalV3, one file per call:
        data/bronze/nba_api/<endpoint>/season=<season>/game_date=<date>/<game_id>_<pulled_at>.json
   3. Each finished (endpoint, game_id) is appended to data/ops/checkpoints/backfill_completed.jsonl
@@ -35,7 +36,7 @@ from ingestion.common import BRONZE_DIR, OPS_DIR, append_jsonl, audit, bronze_re
 log = logging.getLogger("nba_backfill")
 
 SOURCE = "nba_api"
-GAME_TYPES = {"002": "regular_season", "004": "playoffs", "005": "play_in"}
+GAME_TYPES = {"002": "regular_season", "004": "playoffs", "005": "play_in", "006": "cup_final"}
 RETRY_DELAYS = [2, 4, 8]
 PAUSE_RANGE = (0.8, 1.6)  # seconds between calls, keeps us at roughly one request per 1.5-2.5 s
 CHECKPOINT_PATH = OPS_DIR / "checkpoints" / "backfill_completed.jsonl"

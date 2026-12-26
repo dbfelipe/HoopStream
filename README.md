@@ -60,7 +60,7 @@ python -m ingestion.nba_backfill --season 2024-25 --limit 6   # smoke test
 python -m ingestion.nba_backfill --season 2024-25             # full season, ~2,640 calls
 ```
 
-- **Schedule:** one `LeagueGameFinder` call per season, keeping regular season (`002`), playoffs (`004`) and play-in (`005`) games.
+- **Schedule:** one `LeagueGameFinder` call per season, keeping regular season (`002`), playoffs (`004`), play-in (`005`) and the NBA Cup final (`006`, labeled `cup_final` so it can be left out of season averages).
 - **Per game, newest first:** `PlayByPlayV3` and `BoxScoreTraditionalV3`, one file per call under `data/bronze/nba_api/<endpoint>/season=/game_date=/<game_id>_<pulled_at>.json`.
 - **Resumable:** each completed (endpoint, game_id) is appended to `data/ops/checkpoints/backfill_completed.jsonl` after its file is written atomically. Rerun the same command after a crash, throttle or Ctrl+C.
 - **Polite:** 0.8–1.6 s between calls, 2 s → 4 s → 8 s backoff with jitter, payload validation (an empty play-by-play counts as a retryable failure), and it stops after 5 consecutive failures.
