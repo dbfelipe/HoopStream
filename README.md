@@ -18,6 +18,7 @@ nba_api, The Odds API ─► local Python ingestion ─► S3 bronze (raw JSON)
 |---|---|
 | `ingestion/odds_snapshot.py` (daily prop lines) | working |
 | `ingestion/nba_backfill.py` (resumable, one season) | working |
+| `ingestion/upload_s3.py` (bronze to S3) | working (run by hand after `aws login`) |
 | `spark_jobs/` bronze_to_silver, silver_to_gold, build_features | not started |
 | `dags/` Airflow | not started |
 | `dashboard/` Streamlit | not started |
@@ -78,8 +79,10 @@ Each API call also appends a row to `data/ops/ingestion_audit/run_date=*/audit.j
 
 ### Uploading to S3
 
-`data/` mirrors the bucket, so uploading is a single command (not wired up yet):
-
 ```bash
-aws s3 sync data/bronze s3://<bucket>/bronze
+aws login --profile hoopstream              # browser sign-in, lasts up to 12 hours
+python -m ingestion.upload_s3 --dry-run     # list what would be uploaded
+python -m ingestion.upload_s3
 ```
+
+Needs the AWS CLI 2.32.0 or later (`brew install awscli`). `data/bronze` mirrors `s3://nba-lake-dbfelipe/bronze`, and the script sends only the files S3 is missing. It is a separate step on purpose: ingestion always saves locally first, so an expired AWS sign-in never loses data, and the next upload catches up. It never deletes anything.
