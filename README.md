@@ -18,6 +18,7 @@ nba_api, The Odds API ─► local Python ingestion ─► S3 bronze (raw JSON)
 |---|---|
 | `ingestion/odds_snapshot.py` (daily prop lines) | working |
 | `ingestion/nba_backfill.py` (resumable, one season) | working |
+| `ingestion/upload_s3.py` (bronze to S3) | working (run by hand after `aws login`) |
 | `spark_jobs/` bronze_to_silver, silver_to_gold, build_features | not started |
 | `dags/` Airflow | not started |
 | `dashboard/` Streamlit | not started |
@@ -59,7 +60,7 @@ python -m ingestion.nba_backfill --season 2024-25 --limit 6   # smoke test
 python -m ingestion.nba_backfill --season 2024-25             # full season, ~2,640 calls
 ```
 
-- **Schedule:** one `LeagueGameFinder` call per season, keeping regular season (`002`), playoffs (`004`) and play-in (`005`) games.
+- **Schedule:** one `LeagueGameFinder` call per season, keeping regular season (`002`), playoffs (`004`), play-in (`005`) and the NBA Cup final (`006`, labeled `cup_final` so it can be left out of season averages).
 - **Per game, newest first:** `PlayByPlayV3` and `BoxScoreTraditionalV3`, one file per call under `data/bronze/nba_api/<endpoint>/season=/game_date=/<game_id>_<pulled_at>.json`.
 - **Resumable:** each completed (endpoint, game_id) is appended to `data/ops/checkpoints/backfill_completed.jsonl` after its file is written atomically. Rerun the same command after a crash, throttle or Ctrl+C.
 - **Polite:** 0.8–1.6 s between calls, 2 s → 4 s → 8 s backoff with jitter, payload validation (an empty play-by-play counts as a retryable failure), and it stops after 5 consecutive failures.
@@ -78,8 +79,10 @@ Each API call also appends a row to `data/ops/ingestion_audit/run_date=*/audit.j
 
 ### Uploading to S3
 
-`data/` mirrors the bucket, so uploading is a single command (not wired up yet):
-
 ```bash
-aws s3 sync data/bronze s3://<bucket>/bronze
+aws login --profile hoopstream              # browser sign-in, lasts up to 12 hours
+python -m ingestion.upload_s3 --dry-run     # list what would be uploaded
+python -m ingestion.upload_s3
 ```
+
+Needs the AWS CLI 2.32.0 or later (`brew install awscli`). `data/bronze` mirrors `s3://nba-lake-dbfelipe/bronze`, and the script sends only the files S3 is missing. It is a separate step on purpose: ingestion always saves locally first, so an expired AWS sign-in never loses data, and the next upload catches up. It never deletes anything.
