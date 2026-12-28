@@ -19,7 +19,8 @@ nba_api, The Odds API ─► local Python ingestion ─► S3 bronze (raw JSON)
 | `ingestion/odds_snapshot.py` (daily prop lines) | working |
 | `ingestion/nba_backfill.py` (resumable, one season) | working |
 | `ingestion/upload_s3.py` (bronze to S3) | working (run by hand after `aws login`) |
-| `spark_jobs/` bronze_to_silver, silver_to_gold, build_features | not started |
+| `spark_jobs/bronze_to_silver.py` | in progress (`flatten_box_scores` still to write) |
+| `spark_jobs/` silver_to_gold, build_features | not started |
 | `dags/` Airflow | not started |
 | `dashboard/` Streamlit | not started |
 
@@ -28,6 +29,7 @@ nba_api, The Odds API ─► local Python ingestion ─► S3 bronze (raw JSON)
 ```
 ingestion/     Local Python ingestion → data/bronze (mirrors the S3 bucket layout)
 spark_jobs/    PySpark jobs: bronze_to_silver, silver_to_gold, build_features
+tests/         Tests for the Spark jobs, on small fake files
 dags/          Airflow DAGs: backfill, daily, weekly OPTIMIZE/VACUUM
 dashboard/     Streamlit app: predictions, line history, DQ quarantine counts
 data/          Local lake, gitignored: bronze/ and ops/ (audit log, checkpoints)
@@ -86,3 +88,15 @@ python -m ingestion.upload_s3
 ```
 
 Needs the AWS CLI 2.32.0 or later (`brew install awscli`). `data/bronze` mirrors `s3://nba-lake-dbfelipe/bronze`, and the script sends only the files S3 is missing. It is a separate step on purpose: ingestion always saves locally first, so an expired AWS sign-in never loses data, and the next upload catches up. It never deletes anything.
+
+## Bronze to silver
+
+Needs Java 17 (`brew install openjdk@17`). The job finds the Homebrew copy by itself.
+
+```bash
+python -m spark_jobs.bronze_to_silver --season 2024-25                              # everything
+python -m spark_jobs.bronze_to_silver --season 2024-25 --tables games play_by_play  # some tables
+python -m unittest tests.test_box_scores                                            # tests for one file
+```
+
+Writes Delta tables to `data/silver/`: `games`, `players`, `player_box_scores`, `play_by_play`, `player_prop_odds` and `quarantine`. Each run reads the whole season and MERGEs it, so a rerun changes nothing and a newer pull of a game replaces the old rows. Rows that break a rule go to `quarantine` with the reason. Odds cover the current season, so load 2026-27 as well to match their player names.
